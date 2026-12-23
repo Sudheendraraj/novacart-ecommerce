@@ -1,33 +1,64 @@
-const mongoose = require('mongoose');
-const dotenv = require('dotenv');
-dotenv.config();
-const connectDB = require('../config/db');
-const User = require('../models/User');
-const Product = require('../models/Product');
-const Category = require('../models/Category');
-
-const seed = async () => {
-  try {
-    await connectDB();
-    await User.deleteMany();
-    await Product.deleteMany();
-    await Category.deleteMany();
-
-    const admin = await User.create({ name: 'Admin', email: 'admin@example.com', password: 'password', role: 'admin' });
-    const user = await User.create({ name: 'John', email: 'john@example.com', password: 'password' });
-
-    const cat1 = await Category.create({ name: 'Electronics', slug: 'electronics' });
-    const cat2 = await Category.create({ name: 'Books', slug: 'books' });
-
-    const p1 = await Product.create({ title: 'Wireless Headphones', description: 'Noise cancelling', price: 99.99, category: cat1._id, countInStock: 50 });
-    const p2 = await Product.create({ title: 'Learn Node.js', description: 'A book about Node', price: 29.99, category: cat2._id, countInStock: 120 });
-
-    console.log('Seeded data');
-    process.exit();
-  } catch (err) {
-    console.error(err);
-    process.exit(1);
+require("dotenv").config();
+const mongoose = require("mongoose");
+const User = require("../models/User");
+const Product = require("../models/Product");
+const Category = require("../models/Category");
+async function seed() {
+  const url = new URL(process.env.MONGO_URI || "");
+  if (
+    url.protocol !== "mongodb:" ||
+    !["127.0.0.1", "localhost"].includes(url.hostname) ||
+    url.pathname !== "/novacart_demo"
+  )
+    throw new Error("Seed only a local novacart_demo database.");
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!password || password.length < 12 || Buffer.byteLength(password) > 72)
+    throw new Error("Set a unique SEED_ADMIN_PASSWORD (12–72 bytes).");
+  await mongoose.connect(process.env.MONGO_URI, {
+    serverSelectionTimeoutMS: 5000,
+  });
+  const categories = [];
+  for (const name of ["Tech & audio", "Everyday carry", "Home & workspace"]) {
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    categories.push(
+      await Category.findOneAndUpdate(
+        { slug },
+        { $setOnInsert: { name, slug } },
+        { upsert: true, new: true },
+      ),
+    );
   }
-};
-
-seed();
+  for (const [title, price, index, countInStock] of [
+    ["Studio Wireless Headphones", 129, 0, 24],
+    ["Transit Daypack", 79, 1, 18],
+    ["Flow Stainless Bottle", 35, 1, 32],
+    ["Arc Desk Lamp", 89, 2, 7],
+    ["Everyday Ceramic Mug", 24, 2, 38],
+    ["Form Wireless Keyboard", 109, 0, 5],
+  ]) {
+    if (!(await Product.exists({ title })))
+      await Product.create({
+        title,
+        price,
+        category: categories[index]._id,
+        countInStock,
+        description: "Synthetic sample product.",
+      });
+  }
+  if (!(await User.exists({ email: "admin@novacart.local" })))
+    await User.create({
+      name: "Local admin",
+      email: "admin@novacart.local",
+      password,
+      role: "admin",
+    });
+  console.log("Local sample catalogue created; existing records preserved.");
+}
+seed()
+  .catch(() => {
+    console.error(
+      "Seed failed. Check local database and private seed configuration.",
+    );
+    process.exitCode = 1;
+  })
+  .finally(() => mongoose.disconnect());

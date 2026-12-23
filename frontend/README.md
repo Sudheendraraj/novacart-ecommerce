@@ -1,13 +1,3 @@
-# E-Comm Frontend
+# NovaCart frontend
 
-Vite + React + Tailwind starter for the E-Commerce frontend.
-
-Run:
-
-```
-cd frontend
-npm install
-npm run dev
-```
-
-By default the frontend will call the backend at `http://localhost:5000`. Set `VITE_API_BASE` env variable to change.
+Run `npm ci` and `npm run dev` for the default labelled offline demo. To use an actual backend, set `VITE_MODE=api` and `VITE_API_BASE` in an ignored local env file (see root README). Run `npm run lint` and `npm run build` before publishing.

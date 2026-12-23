@@ -1,167 +1,164 @@
-import React, { useEffect, useState, useContext, useMemo } from 'react'
-import api from '../utils/api'
-import { AuthContext } from '../contexts/AuthContext'
-import { Link } from 'react-router-dom'
+import React, { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { request, isDemo } from "../utils/api";
+import { State, useData, money } from "../components/shared";
 
-const statuses = ['all', 'pending', 'paid', 'delivered']
-const statusEmoji = { pending: '⏳', paid: '💳', delivered: '✅', all: '📦' }
-const statusColors = { pending: 'bg-yellow-100 text-yellow-800', paid: 'bg-blue-100 text-blue-800', delivered: 'bg-green-100 text-green-800' }
-const PAGE_SIZE = 5
+export const transitions = {
+  pending: ["processing", "cancelled"],
+  processing: ["shipped", "cancelled"],
+  shipped: ["delivered"],
+  delivered: [],
+  cancelled: [],
+};
 
-export default function Orders(){
-  const { user } = useContext(AuthContext)
-  const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [searchTerm, setSearchTerm] = useState('')
-  const [page, setPage] = useState(1)
-
-  useEffect(()=>{
-    if(!user) return
-    const fetch = async ()=>{
-      try{
-        const res = await api.get('/api/orders/my-orders', { headers: { Authorization: `Bearer ${user.token}` } })
-        setOrders(res.data)
-      }catch(e){ console.error(e) }
-      setLoading(false)
-    }
-    fetch()
-  }, [user])
-
-  const filteredOrders = useMemo(() => {
-    return orders
-      .filter(order => statusFilter === 'all' || order.status === statusFilter)
-      .filter(order => order._id.toLowerCase().includes(searchTerm.toLowerCase()))
-  }, [orders, statusFilter, searchTerm])
-
-  const pageCount = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE))
-  const currentOrders = filteredOrders.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-
-  useEffect(()=>{ setPage(1) }, [statusFilter, searchTerm])
-
-  if(!user) return (
-    <div className="text-center py-16">
-      <div className="text-6xl mb-4">🔐</div>
-      <p className="text-lg text-gray-600">Please login to view your orders</p>
-    </div>
-  )
-
-  if(loading) return (
-    <div className="text-center py-16">
-      <div className="text-4xl mb-4">⏳</div>
-      <p className="text-gray-600">Loading orders...</p>
-    </div>
-  )
-
+export function OrderTable({ orders, admin = false, reload }) {
+  const [error, setError] = useState("");
   return (
-    <div className="animate-fade-in">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-4xl font-bold mb-2">📦 My Orders</h1>
-        <p className="text-gray-600">Total orders: {orders.length}</p>
-      </div>
-
-      {/* Filters */}
-      <div className="card p-6 mb-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Search Order ID</label>
-            <input
-              className="input-primary"
-              placeholder="Enter order ID..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Filter by Status</label>
-            <select
-              className="input-primary"
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-            >
-              {statuses.map(status => (
-                <option key={status} value={status}>
-                  {statusEmoji[status]} {status.charAt(0).toUpperCase() + status.slice(1)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Orders */}
-      {filteredOrders.length === 0 ? (
-        <div className="text-center py-16 card">
-          <div className="text-6xl mb-4">📭</div>
-          <h3 className="text-2xl font-bold text-gray-800 mb-2">No orders found</h3>
-          <p className="text-gray-600">Try adjusting your filters</p>
-        </div>
-      ) : (
-        <>
-          <div className="space-y-4 mb-8">
-            {currentOrders.map(order => (
-              <div key={order._id} className="card p-6 hover:shadow-lg transition-shadow">
-                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                  <div className="flex-grow">
-                    <div className="flex items-center gap-3 mb-3">
-                      <h3 className="text-lg font-bold text-gray-800">Order #{order._id.slice(-8).toUpperCase()}</h3>
-                      <span className={`px-3 py-1 rounded-full text-sm font-semibold ${statusColors[order.status] || 'bg-gray-100'}`}>
-                        {statusEmoji[order.status]} {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                      <div>
-                        <p className="text-gray-600">Date</p>
-                        <p className="font-semibold">{new Date(order.createdAt).toLocaleDateString()}</p>
-                      </div>
-                      <div>
-                        <p className="text-gray-600">Items</p>
-                        <p className="font-semibold">{order.orderItems?.length || 0}</p>
-                      </div>
-                      <div>
-                        <p className="text-gray-600">Amount</p>
-                        <p className="font-semibold text-lg text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-pink-600">${order.totalPrice?.toFixed(2) || '0.00'}</p>
-                      </div>
-                      <div>
-                        <p className="text-gray-600">Items</p>
-                        <p className="font-semibold">
-                          {order.orderItems?.reduce((sum, item) => sum + item.qty, 0) || 0} items
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                  <Link
-                    to={`/orders/${order._id}`}
-                    className="btn-primary text-center whitespace-nowrap"
-                  >
-                    View Details →
-                  </Link>
-                </div>
-              </div>
+    <>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Date</th>
+              {admin && <th>Customer</th>}
+              <th>Status</th>
+              <th>Order value</th>
+              {admin && !isDemo && <th>Update status</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((o) => (
+              <tr key={o._id}>
+                <td>
+                  <Link to={"/orders/" + o._id}>{o._id.slice(-12)}</Link>
+                </td>
+                <td>{new Date(o.createdAt).toLocaleDateString()}</td>
+                {admin && <td>{o.user?.name || "Customer"}</td>}
+                <td>
+                  <span className={"pill " + o.status}>{o.status}</span>
+                </td>
+                <td>{money(o.totalPrice)}</td>
+                {admin && !isDemo && (
+                  <td>
+                    <select
+                      aria-label={"Update " + o._id}
+                      value=""
+                      onChange={async (e) => {
+                        try {
+                          await request("/api/orders/" + o._id + "/status", {
+                            method: "PUT",
+                            body: { status: e.target.value },
+                          });
+                          reload();
+                        } catch (e) {
+                          setError(e.message);
+                        }
+                      }}
+                    >
+                      <option value="">Choose status</option>
+                      {(transitions[o.status] || []).map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </select>
+                  </td>
+                )}
+              </tr>
             ))}
-          </div>
+          </tbody>
+        </table>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {!orders.length && <div className="state">No orders yet.</div>}
+    </>
+  );
+}
 
-          {/* Pagination */}
-          {pageCount > 1 && (
-            <div className="flex justify-center items-center gap-2">
-              {Array.from({ length: pageCount }, (_, i) => (
-                <button
-                  key={i + 1}
-                  onClick={() => setPage(i + 1)}
-                  className={`px-4 py-2 rounded-lg font-semibold transition-colors ${
-                    page === i + 1
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-gray-200 text-gray-800 hover:bg-gray-300'
-                  }`}
-                >
-                  {i + 1}
-                </button>
-              ))}
+export function Orders({ admin = false }) {
+  const state = useData(admin ? "/api/orders" : "/api/orders/my-orders");
+  return (
+    <>
+      <div className="section-head">
+        <h1>{admin ? "Order management" : "My orders"}</h1>
+        {admin && (
+          <Link className="link" to="/admin/dashboard">
+            Admin overview →
+          </Link>
+        )}
+      </div>
+      <div className="panel">
+        <State state={state}>
+          <OrderTable
+            orders={state.data || []}
+            admin={admin}
+            reload={state.reload}
+          />
+        </State>
+      </div>
+    </>
+  );
+}
+
+export function OrderDetail() {
+  const { id } = useParams(),
+    state = useData("/api/orders/" + id),
+    o = state.data;
+  return (
+    <State state={state}>
+      {o && (
+        <>
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">ORDER DETAILS</span>
+              <h1>{o._id}</h1>
+              <p>Demo order · No payment processed</p>
             </div>
-          )}
+            <span className={"pill " + o.status}>{o.status}</span>
+          </div>
+          <div className="checkout-grid">
+            <div className="panel">
+              <h2>Items</h2>
+              {o.orderItems.map((i) => (
+                <div className="stat-row" key={i.product}>
+                  <span>
+                    {i.name || i.product} × {i.qty}
+                  </span>
+                  <strong>{money(i.price * i.qty)}</strong>
+                </div>
+              ))}
+              {o.shippingAddress && (
+                <>
+                  <h3>Shipping address</h3>
+                  <p>{Object.values(o.shippingAddress).join(", ")}</p>
+                </>
+              )}
+            </div>
+            <div className="panel summary">
+              <h2>Order summary</h2>
+              <div>
+                <span>Subtotal</span>
+                <strong>{money(o.itemsPrice)}</strong>
+              </div>
+              <div>
+                <span>Tax</span>
+                <strong>{money(o.taxPrice)}</strong>
+              </div>
+              <hr />
+              <div>
+                <strong>Total</strong>
+                <strong>{money(o.totalPrice)}</strong>
+              </div>
+              <Link className="button secondary" to="/orders">
+                My orders
+              </Link>
+            </div>
+          </div>
         </>
       )}
-    </div>
-  )
+    </State>
+  );
 }
